@@ -82,6 +82,9 @@ add_project_member(project["project_id"], "bob", access="write")    # read and w
 - The author adds members at either level and can change a member's level by adding them again.
 - A read_write member can add read-only members.
 - The person can use the project on their next query. Nothing has to be restarted.
+- A person can be a member of about 30 projects at once (33 with write access in our tests; read-only
+  memberships take a little less room). Adding them to one more is refused with `… has no room for one more namespace grant`: they leave
+  a project they no longer need, and then you add them again.
 
 List and remove members:
 
@@ -113,9 +116,12 @@ spark.sql(f"SELECT count(*) FROM {mine['spark_namespace']}.samples").show()
   not reach your fork, and your changes do not reach the original.
 - Only tables are copied, not views or files.
 - A project with more than 20 GiB of table data cannot be forked for now.
+- A fork whose own copy has not finished cannot be forked yet: wait until `get_fork` says `complete`.
+- To run a stopped copy again (`retry_fork`) you must still be the original's author or a read_write member.
 
 By default `fork_project` waits until the copy ends. Always check `fork["status"]`: the new project exists
-even when the copy did not finish.
+even when the copy did not finish. If waiting fails (the service did not answer), the error names the new
+project, so you can follow its copy with `get_fork`.
 
 | Status | Meaning | What to do |
 |--------|---------|------------|
@@ -164,8 +170,10 @@ next query.
 | Writing fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
 | `A read-only collaborator cannot fork a project` | Only the author and read_write members can fork | Ask the author for write access |
 | `… a fork can copy at most 20.0 GiB for now` | The project is over the fork's size limit | Copy the tables you need with Spark into a project of your own |
+| `… has no room for one more namespace grant` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
+| `… is a fork whose own copy is …, so it does not hold all its tables yet` | The project you fork is itself a fork still being copied | Fork it once `get_fork` on it says `complete` |
 | `delete_project` is refused | The project still holds tables | Drop the tables first |
-| Trino says `Cannot access catalog projects` | Trino has not followed a recent change yet | Wait five minutes and try again |
+| Trino says `Cannot access catalog projects`, or `cannot select from schema '…' in catalog 'projects'` | You are not a member of that project, or Trino has not followed a recent change yet | Check `list_projects()`; after a change, wait five minutes and try again |
 
 ## Function reference
 
