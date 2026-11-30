@@ -95,6 +95,22 @@ remove_project_member(project["project_id"], "alice")
 
 The author can remove anyone else. Any other member can remove themself to leave the project.
 
+Each member in the list says who added them (`added_by`) and how they joined (`joined_via`): `created` or `forked`
+for the author, `added` by the author, `shared` by a read_write member.
+
+The author can also read the project's membership history, newest first: who was added, changed or removed, by
+whom and when.
+
+```python
+history = get_project_history(project["project_id"])
+for e in history["events"]:
+    print(e["at"], e["event"], e["username"], "by", e["actor"])
+```
+
+`event` is `grant_created` when someone is added, `access_level_changed` when their level changes and
+`grant_revoked` when they are removed or leave; `sync_healed` marks the moment their access took effect. A project
+with a long history comes in pages: pass the answer's `next_before` as `before` to get the older events.
+
 **A read_write member can change and drop the project's tables.** BERDL keeps no copy of a dropped table, so
 give write access only to people who need it.
 
@@ -186,6 +202,7 @@ next query.
 | `list_project_members(project_id)` | The project's members, the author first |
 | `add_project_member(project_id, username, access="read")` | Add a member, or change their level; `access` is `"read"` or `"write"` |
 | `remove_project_member(project_id, username)` | Remove a member, or leave the project yourself |
+| `get_project_history(project_id, limit=100, before=None)` | Who was added, changed or removed, by whom and when (author only) |
 | `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's tables |
 | `get_fork(project_id)` | How the copy into a fork is going |
 | `retry_fork(project_id, wait=True, timeout=1800)` | Run a fork's copy again after it failed or was interrupted |
