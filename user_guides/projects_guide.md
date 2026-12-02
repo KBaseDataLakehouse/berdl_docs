@@ -39,7 +39,7 @@ project["spark_namespace"]  # 'projects.soil_microbes_2jcq5j'
   underscores, up to 40 characters. Spaces and hyphens become underscores.
 - The second is the project's name for people. It is optional and defaults to the short name.
 - The **project ID** is the short name plus six random characters. You use it for every other call.
-- You are the project's author. You can have up to 20 projects.
+- You are the project's author. You can have up to 500 projects.
 
 ## Write and read tables
 
@@ -82,9 +82,10 @@ add_project_member(project["project_id"], "bob", access="write")    # read and w
 - The author adds members at either level and can change a member's level by adding them again.
 - A read_write member can add read-only members.
 - The person can use the project on their next query. Nothing has to be restarted.
-- A person can be a member of about 30 projects at once (33 with write access in our tests; read-only
-  memberships take a little less room). Adding them to one more is refused with `… has no room for one more namespace grant`: they leave
-  a project they no longer need, and then you add them again.
+- A person can be a member of up to 500 projects at once, their own included. Adding them to one more is
+  refused with `… already holds 500 namespace grants, the most a user may hold`: they leave a project they no
+  longer need, and then you add them again. Someone in several hundred projects will find reading and writing
+  data a little slower, in every project they are in.
 
 List and remove members:
 
@@ -186,7 +187,8 @@ next query.
 | Writing fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
 | `A read-only collaborator cannot fork a project` | Only the author and read_write members can fork | Ask the author for write access |
 | `… a fork can copy at most 20.0 GiB for now` | The project is over the fork's size limit | Copy the tables you need with Spark into a project of your own |
-| `… has no room for one more namespace grant` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
+| `… already holds 500 namespace grants, the most a user may hold` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
+| `You already have 500 projects, the most …` | You are the author of as many projects as BERDL allows | Delete a project you no longer need |
 | `… is a fork whose own copy is …, so it does not hold all its tables yet` | The project you fork is itself a fork still being copied | Fork it once `get_fork` on it says `complete` |
 | `delete_project` is refused | The project still holds tables | Drop the tables first |
 | Trino says `Cannot access catalog projects`, or `cannot select from schema '…' in catalog 'projects'` | You are not a member of that project, or Trino has not followed a recent change yet | Check `list_projects()`; after a change, wait five minutes and try again |
