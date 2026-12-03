@@ -1,22 +1,23 @@
 # Projects Guide
 
-This guide explains how to keep the tables of one piece of work in a **project**, share the project with the
-people you work with, and take your own copy of someone else's project.
+This guide explains how to keep the tables and files of one piece of work in a **project**, share the project
+with the people you work with, and take your own copy of someone else's project.
 
 ## Overview
 
 A project is a place for one piece of work, such as an analysis or a paper. It has:
 
 - **its own tables**, which you write and read with Spark like any other table;
+- **its own files**, in a folder for raw data, sample sheets and anything else that is not a table;
 - **its own members**, whom you choose one by one.
 
-Use a project when a few people work on the same tables. Use your personal catalog (`my`) for work that is
+Use a project when a few people work on the same tables and files. Use your personal catalog (`my`) for work that is
 only yours, and a tenant for data that belongs to a whole group. See the
 [Tenant SQL Warehouse guide](tenant_sql_warehouse_guide.md) for those two.
 
 Each member has one of three roles:
 
-| Role | Read tables | Write tables | Add members | Fork | Delete the project |
+| Role | Read tables and files | Write tables and files | Add members | Fork | Delete the project |
 |------|-------------|--------------|-------------|------|--------------------|
 | **author** (who created it) | yes | yes | yes, at either level | yes | yes |
 | **read_write** | yes | yes | read-only members only | yes | no |
@@ -33,6 +34,7 @@ project = create_project("soil_microbes", "Soil microbes of the Sierra")
 
 project["project_id"]       # 'soil_microbes_2jcq5j'
 project["spark_namespace"]  # 'projects.soil_microbes_2jcq5j'
+project["files_path"]       # 's3a://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/'
 ```
 
 - The first argument is a short name for SQL: it starts with a letter and holds only letters, digits and
@@ -59,6 +61,70 @@ spark.sql(f"SELECT * FROM {ns}.samples").show()
 Every member uses the same name, for example `projects.soil_microbes_2jcq5j.samples`.
 
 You do not create the namespace yourself: it exists as soon as the project does.
+
+## Keep files in a project
+
+Each project has a folder for files that are not tables. `files_path` holds its address:
+
+```python
+files = project["files_path"]
+# 's3a://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/'
+
+samples = spark.read.csv(f"{files}raw/samples.csv", header=True)
+```
+
+- The author and read_write members write files there. read_only members read them.
+- In the file browser the folder is `lakehouse_minio/project-<project_id>`, or `project-<project_id>-ro` for a
+  read_only member. A new project or a new member shows there within about a minute.
+- Spark and pandas take `files_path` as it is. The AWS CLI and `boto3` take the same address with `s3://`
+  in place of `s3a://`:
+
+```bash
+aws s3 cp samples.csv s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/raw/
+aws s3 ls s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/
+```
+
+- List the folder with its final `/`. Without it, the listing is refused.
+- Members use their own storage keys, so there is nothing to set up. See the
+  [Object Storage (S3) guide](s3_guide.md).
+
+## Use tenant data in a project
+
+A project has no access of its own to a tenant's data. Each member reaches the tenants they belong to, and
+joining a project gives nobody access to a tenant. There are three ways to work with tenant data in a project.
+
+**Read it where it is.** If you belong to a tenant, one query can use its tables and the project's:
+
+```python
+spark.sql(f"""
+    SELECT s.*, g.annotation
+    FROM {ns}.samples s JOIN kbase.genomes.annotations g ON s.genome_id = g.id
+""").show()
+```
+
+This works only for members who belong to that tenant. For the others, the query is refused. A view does not
+change that: a view runs with the access of whoever reads it.
+
+**Copy it into the project.** For every member to use it, copy what you need into the project:
+
+```python
+spark.table("kbase.genomes.annotations").writeTo(f"{ns}.annotations").create()
+```
+
+```bash
+aws s3 cp s3://cdm-lake/tenant-general-warehouse/kbase/raw/sites.csv \
+    s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/raw/
+```
+
+- Every member of the project can read the copy, including members who do not belong to the tenant.
+  **Copy only data that the tenant allows you to share with the project's members.** BERDL does not check this,
+  and it does not record where a copy came from.
+- The copy does not follow the tenant: later changes to the tenant's table do not reach it.
+
+**Ask for tenant access.** If every member needs the original, each of them requests access to the tenant. See
+[Requesting Tenant Access](requesting-tenant-access.md).
+
+To put a result back into a tenant, a member with write access to that tenant writes it there, the same way.
 
 ## See your projects
 
@@ -131,7 +197,7 @@ spark.sql(f"SELECT count(*) FROM {mine['spark_namespace']}.samples").show()
 - You become the new project's author. The original's members are **not** copied.
 - Each table is copied as it stood when you asked, without its history. Later changes to the original do
   not reach your fork, and your changes do not reach the original.
-- Only tables are copied, not views or files.
+- Only tables are copied, not views or files. The fork's files folder starts empty.
 - A project with more than 20 GiB of table data cannot be forked for now.
 - A fork whose own copy has not finished cannot be forked yet: wait until `get_fork` says `complete`.
 - To run a stopped copy again (`retry_fork`) you must still be the original's author or a read_write member.
@@ -155,14 +221,20 @@ get_fork(mine["project_id"])["status"]
 
 ## Delete a project
 
-Only the author can delete a project, and only when it holds no tables. Deleting a project never deletes
-data, so drop its tables first:
+Only the author can delete a project, and only when it holds no tables and no files. Deleting a project never
+deletes data, so drop its tables and delete its files first:
 
 ```python
 ns = project["spark_namespace"]
 for row in spark.sql(f"SHOW TABLES IN {ns}").collect():
     spark.sql(f"DROP TABLE {ns}.{row.tableName} PURGE")
+```
 
+```bash
+aws s3 rm --recursive s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/
+```
+
+```python
 delete_project(project["project_id"])
 ```
 
@@ -184,13 +256,17 @@ next query.
 |--------------|-----|------------|
 | `Project '…' not found` | The ID is wrong, or you are not a member | Check `list_projects()`; ask the author to add you |
 | `create_project` is not defined, or the catalog `projects` is not found | Your notebook server started before projects were available | Restart your server: stop it from the hub's control panel and start it again |
-| Writing fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
+| Writing a table or a file fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
 | `A read-only collaborator cannot fork a project` | Only the author and read_write members can fork | Ask the author for write access |
 | `… a fork can copy at most 20.0 GiB for now` | The project is over the fork's size limit | Copy the tables you need with Spark into a project of your own |
 | `… already holds 500 namespace grants, the most a user may hold` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
 | `You already have 500 projects, the most …` | You are the author of as many projects as BERDL allows | Delete a project you no longer need |
 | `… is a fork whose own copy is …, so it does not hold all its tables yet` | The project you fork is itself a fork still being copied | Fork it once `get_fork` on it says `complete` |
+| A query that reads a tenant's table works for you but not for another member | They do not belong to that tenant | Copy the data into the project, or they request access to the tenant |
 | `delete_project` is refused | The project still holds tables | Drop the tables first |
+| `Project '…' still holds files in …` | The project's files folder is not empty | Delete the files first (`aws s3 rm --recursive …`) |
+| `aws s3 ls` of a project's files folder says `AccessDenied` | The address has no final `/` | Add the final `/` |
+| The file browser has no `project-…` folder | You joined less than a minute ago, or your notebook server started before projects had files folders | Wait a minute; if it is still missing, restart your server |
 | Trino says `Cannot access catalog projects`, or `cannot select from schema '…' in catalog 'projects'` | You are not a member of that project, or Trino has not followed a recent change yet | Check `list_projects()`; after a change, wait five minutes and try again |
 
 ## Function reference
@@ -199,12 +275,12 @@ next query.
 |----------|--------------|
 | `create_project(slug, display_name=None, description="")` | Create a project; you are its author |
 | `list_projects()` | The projects you are in, with your role |
-| `get_project(project_id)` | One project you are in |
-| `delete_project(project_id)` | Delete an empty project (author only) |
+| `get_project(project_id)` | One project you are in, with its `spark_namespace` and `files_path` |
+| `delete_project(project_id)` | Delete a project with no tables and no files (author only) |
 | `list_project_members(project_id)` | The project's members, the author first |
 | `add_project_member(project_id, username, access="read")` | Add a member, or change their level; `access` is `"read"` or `"write"` |
 | `remove_project_member(project_id, username)` | Remove a member, or leave the project yourself |
 | `get_project_history(project_id, limit=100, before=None)` | Who was added, changed or removed, by whom and when (author only) |
-| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's tables |
+| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's tables (not its files) |
 | `get_fork(project_id)` | How the copy into a fork is going |
 | `retry_fork(project_id, wait=True, timeout=1800)` | Run a fork's copy again after it failed or was interrupted |
