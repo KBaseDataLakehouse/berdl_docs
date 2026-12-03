@@ -99,6 +99,8 @@ folder with the AWS CLI, `boto3` or `pandas`:
 | `lakehouse_minio/<tenant>-root` | `s3://cdm-lake/tenant-general-warehouse/<tenant>/root/` | That tenant's `root/` folder, for its stewards (read/write) |
 | `lakehouse_minio/<tenant>-sql` | `s3://cdm-lake/tenant-sql-warehouse/<tenant>/` | A tenant's tables |
 | `lakehouse_minio/<tenant>-files-ro`, `<tenant>-sql-ro` | The same two tenant paths | Tenants you have read-only access to |
+| `lakehouse_minio/project-<id>` | `s3://cdm-lake/tenant-general-warehouse/projects/<id>/` | A [project](projects_guide.md)'s files (read/write, for its author and read_write members) |
+| `lakehouse_minio/project-<id>-ro` | The same project path | A project's files, for its read_only members |
 
 A read-only folder opens its files read-only, and saving, uploading, renaming or
 deleting there is refused.
@@ -114,8 +116,10 @@ A few notes:
 
 - **Large files:** upload multi-GB files with `aws s3 cp`: it is faster than the
   file browser and doesn't depend on your browser tab staying open.
-- **New tenants:** after you're added to a tenant, its folders appear here within
-  about a minute; see [Requesting Tenant Access](requesting-tenant-access.md).
+- **New tenants and projects:** after you're added to a tenant or a project, its
+  folders appear here within about a minute; see
+  [Requesting Tenant Access](requesting-tenant-access.md) and the
+  [Projects Guide](projects_guide.md).
 
 ## What you can access (and why you get `AccessDenied`)
 
@@ -130,6 +134,7 @@ aws s3 ls                                                     # your buckets
 aws s3 ls s3://cdm-lake/users-general-warehouse/<user>/       # your files (read/write)
 aws s3 ls s3://cdm-lake/users-sql-warehouse/<user>/           # your tables (list-only root, see below)
 aws s3 ls s3://cdm-lake/tenant-general-warehouse/<tenant>/    # a tenant's files (if you belong to it)
+aws s3 ls s3://cdm-lake/tenant-general-warehouse/projects/<id>/  # a project's files (if you are a member)
 aws s3 ls s3://cdm-spark-job-logs/spark-job-logs/<user>/      # your Spark event logs
 ```
 
@@ -168,11 +173,14 @@ A few things that commonly trip people up:
   users/tenants** — only the specific prefixes your policy grants (your
   `users-general-warehouse/<user>/` and `users-sql-warehouse/<user>/`, and the
   `tenant-general-warehouse/<tenant>/` and `tenant-sql-warehouse/<tenant>/` of
-  tenants you belong to). This is deliberate isolation between users and tenants.
+  tenants you belong to, and the files folder of each project you are in). This
+  is deliberate isolation between users, tenants and projects.
 - **`aws s3 ls` prefix matching has no implicit trailing slash.**
   `aws s3 ls s3://cdm-lake/tenant-general-warehouse/kbase` matches every prefix
   *starting with* `kbase`, so it lists both `kbase/` and `kbaseincubator/`. Add
-  the trailing slash (`…/kbase/`) to list inside just that one.
+  the trailing slash (`…/kbase/`) to list inside just that one. A project's
+  files folder must be listed with the trailing slash: without it the listing is
+  refused.
 - **`cdm-spark-job-logs` holds the Spark event logs the platform writes for
   you.** You can list and read only your own folder,
   `aws s3 ls s3://cdm-spark-job-logs/spark-job-logs/<user>/`; listing the bucket
