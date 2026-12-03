@@ -88,6 +88,44 @@ aws s3 ls s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/
 - Members use their own storage keys, so there is nothing to set up. See the
   [Object Storage (S3) guide](s3_guide.md).
 
+## Use tenant data in a project
+
+A project has no access of its own to a tenant's data. Each member reaches the tenants they belong to, and
+joining a project gives nobody access to a tenant. There are three ways to work with tenant data in a project.
+
+**Read it where it is.** If you belong to a tenant, one query can use its tables and the project's:
+
+```python
+spark.sql(f"""
+    SELECT s.*, g.annotation
+    FROM {ns}.samples s JOIN kbase.genomes.annotations g ON s.genome_id = g.id
+""").show()
+```
+
+This works only for members who belong to that tenant. For the others, the query is refused. A view does not
+change that: a view runs with the access of whoever reads it.
+
+**Copy it into the project.** For every member to use it, copy what you need into the project:
+
+```python
+spark.table("kbase.genomes.annotations").writeTo(f"{ns}.annotations").create()
+```
+
+```bash
+aws s3 cp s3://cdm-lake/tenant-general-warehouse/kbase/raw/sites.csv \
+    s3://cdm-lake/tenant-general-warehouse/projects/soil_microbes_2jcq5j/raw/
+```
+
+- Every member of the project can read the copy, including members who do not belong to the tenant.
+  **Copy only data that the tenant allows you to share with the project's members.** BERDL does not check this,
+  and it does not record where a copy came from.
+- The copy does not follow the tenant: later changes to the tenant's table do not reach it.
+
+**Ask for tenant access.** If every member needs the original, each of them requests access to the tenant. See
+[Requesting Tenant Access](requesting-tenant-access.md).
+
+To put a result back into a tenant, a member with write access to that tenant writes it there, the same way.
+
 ## See your projects
 
 ```python
@@ -224,6 +262,7 @@ next query.
 | `… already holds 500 namespace grants, the most a user may hold` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
 | `You already have 500 projects, the most …` | You are the author of as many projects as BERDL allows | Delete a project you no longer need |
 | `… is a fork whose own copy is …, so it does not hold all its tables yet` | The project you fork is itself a fork still being copied | Fork it once `get_fork` on it says `complete` |
+| A query that reads a tenant's table works for you but not for another member | They do not belong to that tenant | Copy the data into the project, or they request access to the tenant |
 | `delete_project` is refused | The project still holds tables | Drop the tables first |
 | `Project '…' still holds files in …` | The project's files folder is not empty | Delete the files first (`aws s3 rm --recursive …`) |
 | `aws s3 ls` of a project's files folder says `AccessDenied` | The address has no final `/` | Add the final `/` |
