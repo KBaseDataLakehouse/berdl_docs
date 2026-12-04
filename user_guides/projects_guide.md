@@ -62,6 +62,18 @@ Every member uses the same name, for example `projects.soil_microbes_2jcq5j.samp
 
 You do not create the namespace yourself: it exists as soon as the project does.
 
+A project can hold views too. Make them in Spark, inside the project's namespace, and name the project's
+tables without it, so that a fork of the project reads its own copies (see [Fork a project](#fork-a-project)):
+
+```python
+spark.sql(f"USE {ns}")
+spark.sql("CREATE VIEW recent AS SELECT * FROM samples WHERE id > 1")
+```
+
+- read_only members read a project's views. The author and read_write members make, replace and drop them.
+- A view runs with the access of whoever reads it: it gives nobody data they could not read already.
+- A view made in Spark is read by Spark only. Trino and the AI assistants list it but refuse to read it.
+
 ## Keep files in a project
 
 Each project has a folder for files that are not tables. `files_path` holds its address:
@@ -183,8 +195,8 @@ give write access only to people who need it.
 
 ## Fork a project
 
-A fork is a new project of your own that starts with a copy of another project's tables. Use it to try
-something without touching the original.
+A fork is a new project of your own that starts with a copy of another project's files, tables and views.
+Use it to try something without touching the original.
 
 ```python
 mine = fork_project("soil_microbes_2jcq5j", "soil_mine")
@@ -195,10 +207,15 @@ spark.sql(f"SELECT count(*) FROM {mine['spark_namespace']}.samples").show()
 
 - You can fork a project if you are its author or a read_write member.
 - You become the new project's author. The original's members are **not** copied.
+- The files come first: every file in the original's files folder is copied to the same name in your fork's,
+  each as it is when the copy reaches it. A file deleted from the original meanwhile is skipped.
 - Each table is copied as it stood when you asked, without its history. Later changes to the original do
   not reach your fork, and your changes do not reach the original.
-- Only tables are copied, not views or files. The fork's files folder starts empty.
-- A project with more than 20 GiB of table data cannot be forked for now.
+- The views come last. A view that names the original's tables without the namespace reads your fork's
+  copies. A view whose SQL names the original project in full is copied as it is: it still reads the
+  original's tables, and `fork["views"]` marks it with `names_parent`. Make it again in your fork if you
+  want it to read your copies.
+- A project with more than 20 GiB of tables and files together cannot be forked for now.
 - A fork whose own copy has not finished cannot be forked yet: wait until `get_fork` says `complete`.
 - To run a stopped copy again (`retry_fork`) you must still be the original's author or a read_write member.
 
@@ -208,8 +225,8 @@ project, so you can follow its copy with `get_fork`.
 
 | Status | Meaning | What to do |
 |--------|---------|------------|
-| `complete` | Every table was copied | Nothing |
-| `failed` or `interrupted` | The copy stopped part-way | `retry_fork(project_id)`: it goes on from the tables already copied |
+| `complete` | The files, every table and every view were copied | Nothing |
+| `failed` or `interrupted` | The copy stopped part-way | `retry_fork(project_id)`: it goes on after the last file and from the tables and views already copied |
 | `pending` or `copying` | Still running | `get_fork(project_id)` to look again |
 
 For a large project, start the copy without waiting and check on it later:
@@ -221,11 +238,13 @@ get_fork(mine["project_id"])["status"]
 
 ## Delete a project
 
-Only the author can delete a project, and only when it holds no tables and no files. Deleting a project never
-deletes data, so drop its tables and delete its files first:
+Only the author can delete a project, and only when it holds no tables, no views and no files. Deleting a
+project never deletes your work, so drop its tables and views and delete its files first:
 
 ```python
 ns = project["spark_namespace"]
+for row in spark.sql(f"SHOW VIEWS IN {ns}").collect():
+    spark.sql(f"DROP VIEW {ns}.{row.viewName}")
 for row in spark.sql(f"SHOW TABLES IN {ns}").collect():
     spark.sql(f"DROP TABLE {ns}.{row.tableName} PURGE")
 ```
@@ -258,12 +277,14 @@ next query.
 | `create_project` is not defined, or the catalog `projects` is not found | Your notebook server started before projects were available | Restart your server: stop it from the hub's control panel and start it again |
 | Writing a table or a file fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
 | `A read-only collaborator cannot fork a project` | Only the author and read_write members can fork | Ask the author for write access |
-| `… a fork can copy at most 20.0 GiB for now` | The project is over the fork's size limit | Copy the tables you need with Spark into a project of your own |
+| `… a fork can copy at most 20.0 GiB of both together for now` | The project's tables and files are over the fork's size limit | Copy the tables and files you need into a project of your own |
+| A view in your fork reads the original's tables (`names_parent` in `fork["views"]`) | Its SQL names the original project in full | Make the view again in your fork, naming the tables without the namespace |
 | `… already holds 500 namespace grants, the most a user may hold` | The person is in as many projects as BERDL allows | They leave a project they no longer need; then add them again |
 | `You already have 500 projects, the most …` | You are the author of as many projects as BERDL allows | Delete a project you no longer need |
 | `… is a fork whose own copy is …, so it does not hold all its tables yet` | The project you fork is itself a fork still being copied | Fork it once `get_fork` on it says `complete` |
 | A query that reads a tenant's table works for you but not for another member | They do not belong to that tenant | Copy the data into the project, or they request access to the tenant |
 | `delete_project` is refused | The project still holds tables | Drop the tables first |
+| `Project '…' still holds 1 view(s)` | The project still holds views | Drop the views first (`SHOW VIEWS IN …`) |
 | `Project '…' still holds files in …` | The project's files folder is not empty | Delete the files first (`aws s3 rm --recursive …`) |
 | `aws s3 ls` of a project's files folder says `AccessDenied` | The address has no final `/` | Add the final `/` |
 | The file browser has no `project-…` folder | You joined less than a minute ago, or your notebook server started before projects had files folders | Wait a minute; if it is still missing, restart your server |
@@ -276,11 +297,11 @@ next query.
 | `create_project(slug, display_name=None, description="")` | Create a project; you are its author |
 | `list_projects()` | The projects you are in, with your role |
 | `get_project(project_id)` | One project you are in, with its `spark_namespace` and `files_path` |
-| `delete_project(project_id)` | Delete a project with no tables and no files (author only) |
+| `delete_project(project_id)` | Delete a project with no tables, views or files (author only) |
 | `list_project_members(project_id)` | The project's members, the author first |
 | `add_project_member(project_id, username, access="read")` | Add a member, or change their level; `access` is `"read"` or `"write"` |
 | `remove_project_member(project_id, username)` | Remove a member, or leave the project yourself |
 | `get_project_history(project_id, limit=100, before=None)` | Who was added, changed or removed, by whom and when (author only) |
-| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's tables (not its files) |
+| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's files, tables and views |
 | `get_fork(project_id)` | How the copy into a fork is going |
 | `retry_fork(project_id, wait=True, timeout=1800)` | Run a fork's copy again after it failed or was interrupted |
