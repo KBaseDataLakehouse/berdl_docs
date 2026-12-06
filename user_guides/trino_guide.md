@@ -88,7 +88,14 @@ cur.execute("SHOW SCHEMAS FROM alice")            # namespaces in your personal 
 cur.execute("SHOW TABLES FROM alice.analysis")    # tables in a namespace
 ```
 
-**Column names and types:** `SHOW COLUMNS`, `DESCRIBE` and `information_schema.columns` currently return nothing for Iceberg tables on BERDL's Trino (a known gap between Trino's Iceberg REST connector and Polaris). Read the columns from an empty result instead:
+**Column names and types:** `SHOW COLUMNS` and `DESCRIBE` list the columns of any table you can read:
+
+```python
+cur.execute("DESCRIBE alice.analysis.my_table")
+cur.fetchall()   # [['id', 'bigint', '', ''], ['name', 'varchar', '', ''], ...]
+```
+
+A query's column names and types are also in `cur.description`, so an empty result gives them too:
 
 ```python
 cur.execute("SELECT * FROM alice.analysis.my_table WHERE 1 = 0")
@@ -96,7 +103,7 @@ cur.fetchall()
 columns = [(d[0], d[1]) for d in cur.description]   # [('id', 'bigint'), ('name', 'varchar'), ...]
 ```
 
-The `information_schema` of each catalog is available for schemas and tables (only its `columns` view is empty):
+The `information_schema` of each catalog lists its schemas, tables and columns:
 
 ```python
 cur.execute("""
@@ -179,8 +186,6 @@ A connection object created **before** the expiry keeps sending your old token w
 **A tenant catalog is missing from `SHOW CATALOGS`:** tenant catalogs are provisioned by platform automation, not by your notebook session. Confirm you are a member of the tenant; if you are and the catalog still does not appear, contact an administrator.
 
 **`Catalog 'my' not found`:** the `my` alias only exists in Spark. In Trino, use your username as the catalog name.
-
-**`SHOW COLUMNS` or `DESCRIBE` returns no rows:** expected for now; use the empty `SELECT ... WHERE 1 = 0` pattern under [Discovery](#discovery) to read column names and types.
 
 **A table created in Spark does not appear:** make sure you query the right catalog — tables written to `my.<namespace>` in Spark appear under `{username}.<namespace>` in Trino.
 
