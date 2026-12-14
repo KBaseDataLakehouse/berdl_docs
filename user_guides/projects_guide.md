@@ -23,7 +23,9 @@ Each member has one of three roles:
 | **read_write** | yes | yes | read-only members only | yes | no |
 | **read_only** | yes | no | no | no | no |
 
-Someone who is not a member cannot see a project at all: to them it does not exist.
+A project is **private** when you create it: someone who is not a member cannot see it at all, and to them it
+does not exist. You can make it **discoverable**, so that everyone finds its name, description and author with
+`browse_projects()`; it still opens nothing to anyone you have not added.
 
 The project functions are **automatically imported** in every notebook. No imports are needed.
 
@@ -148,6 +150,37 @@ for p in list_projects():
 `list_projects()` returns the projects you are in, with your role in each. `get_project(project_id)` returns
 one of them.
 
+## Find other people's projects
+
+```python
+page = browse_projects("soil")
+for p in page["projects"]:
+    print(p["project_id"], p["author"], p["my_role"], p["display_name"])
+```
+
+`browse_projects()` lists every discoverable project and your own, newest first. Each has its `project_id`,
+`display_name`, `description`, `author`, `created_at`, `visibility`, `member_count` and `my_role`, your role in it
+(`None` if you are not in it).
+
+- `words` keeps the projects whose ID, name, description or author holds them, in any case; `author` keeps one
+  person's projects.
+- It returns up to 50 projects at a time (`limit`, up to 200). Pass the answer's `next_before` as `before` to get
+  the next page; it is `None` on the last.
+- Finding a project does not let you into it. To read or write its tables or files, ask its author to add you.
+
+## Let others find a project
+
+```python
+set_project_visibility(project["project_id"], "discoverable")
+```
+
+- A **discoverable** project shows its ID, name, description, author and member count to every BERDL user in
+  `browse_projects()`. Its tables, files, views and members stay closed to everyone you have not added.
+- `set_project_visibility(project_id, "private")` takes it out of everyone else's `browse_projects()` again.
+- Only the author can change a project's visibility. You can also choose it when you create the project:
+  `create_project("soil_microbes", "Soil microbes of the Sierra", visibility="discoverable")`.
+- Write a name and description you are happy for everyone to read before you make a project discoverable.
+
 ## Share a project
 
 Add someone by their KBase username:
@@ -207,6 +240,8 @@ spark.sql(f"SELECT count(*) FROM {mine['spark_namespace']}.samples").show()
 
 - You can fork a project if you are its author or a read_write member.
 - You become the new project's author. The original's members are **not** copied.
+- Your fork is private, even when the original is discoverable. Pass `visibility="discoverable"` to make it
+  discoverable.
 - The files come first: every file in the original's files folder is copied to the same name in your fork's,
   each as it is when the copy reaches it. A file deleted from the original meanwhile is skipped.
 - Each table is copied as it stood when you asked, without its history. Later changes to the original do
@@ -274,6 +309,9 @@ next query.
 | What you see | Why | What to do |
 |--------------|-----|------------|
 | `Project '…' not found` | The ID is wrong, or you are not a member | Check `list_projects()`; ask the author to add you |
+| `Project '…' not found` for a project you found with `browse_projects()` | Finding a project does not make you a member | Ask its author to add you |
+| `Only the project's author can change the project's visibility` | You are a member, not the author | Ask the author |
+| `'…' is not a project in your directory. Start again from the first page.` | The `before` you passed is not a project `browse_projects()` showed you, or it was made private or deleted since | Call `browse_projects()` again without `before` |
 | `create_project` is not defined, or the catalog `projects` is not found | Your notebook server started before projects were available | Restart your server: stop it from the hub's control panel and start it again |
 | Writing a table or a file fails with `AccessDenied` or `Forbidden` | You are a read_only member | Ask the author for write access |
 | `A read-only collaborator cannot fork a project` | Only the author and read_write members can fork | Ask the author for write access |
@@ -294,14 +332,16 @@ next query.
 
 | Function | What it does |
 |----------|--------------|
-| `create_project(slug, display_name=None, description="")` | Create a project; you are its author |
+| `create_project(slug, display_name=None, description="", visibility="private")` | Create a project; you are its author |
 | `list_projects()` | The projects you are in, with your role |
+| `browse_projects(words=None, author=None, limit=50, before=None)` | Every discoverable project and your own, newest first |
+| `set_project_visibility(project_id, visibility)` | Make a project `"private"` or `"discoverable"` (author only) |
 | `get_project(project_id)` | One project you are in, with its `spark_namespace` and `files_path` |
 | `delete_project(project_id)` | Delete a project with no tables, views or files (author only) |
 | `list_project_members(project_id)` | The project's members, the author first |
 | `add_project_member(project_id, username, access="read")` | Add a member, or change their level; `access` is `"read"` or `"write"` |
 | `remove_project_member(project_id, username)` | Remove a member, or leave the project yourself |
 | `get_project_history(project_id, limit=100, before=None)` | Who was added, changed or removed, by whom and when (author only) |
-| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800)` | Make your own project with a copy of this one's files, tables and views |
+| `fork_project(project_id, slug, display_name=None, description="", wait=True, timeout=1800, visibility="private")` | Make your own project with a copy of this one's files, tables and views |
 | `get_fork(project_id)` | How the copy into a fork is going |
 | `retry_fork(project_id, wait=True, timeout=1800)` | Run a fork's copy again after it failed or was interrupted |
