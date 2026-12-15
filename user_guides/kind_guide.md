@@ -144,13 +144,15 @@ replaced at boot (a clean, older one is — with the previous tree kept under
 
 ### Image build (`Dockerfile`, `kind_builder` stage)
 
-- Clones the private `kbaseincubator` repos at pinned ARGs (`KIND_REF`,
+- Reads the private `kbaseincubator` repos at pinned ARGs (`KIND_REF`,
   `KOROS_REF`, `SEMCAT_REF`, `NARRATIVE_CONNECTOR_REF`, `LAKEHOUSE_EXPLORER_REF`
   plus one ARG per portal app) using the `gh_token` BuildKit secret
   (CI: the `KBASEINCUBATOR_READ_PAT` repo secret; locally:
   `export GH_TOKEN=$(gh auth token)` — compose wires it).
-- Builds the self-contained `king_backend` wheel (SPA + plugins bundled — no
-  node at runtime) via king's `scripts/package.sh`.
+- Downloads the self-contained `king_backend` wheel (the old interface, the
+  workbench plugins and the app manifests bundled — no node at runtime) from
+  the `KIND_REF` release of `kbaseincubator/kb2-kind-singleuser`, and refuses
+  it unless its SHA-256 equals `KIND_WHEEL_SHA256`.
 - Assembles `/opt/berdl/kind/`:
   - `venv/` — a `--system-site-packages` venv (sees the Spark/berdl runtime)
     holding king, semcat, narrative-connector, lakehouse-explorer, the portal
@@ -242,8 +244,9 @@ the UI locally, enable hub-parity paths: `BERDL_LOCAL_BASE_URL=/user/<you>/`
 
 ### Releasing a new KIND version
 
-1. PR bumping the relevant Dockerfile ARG(s) (`KIND_REF=vYYYY.MM.DD`, app refs
-   as they tag). CI rebuilds the image.
+1. PR bumping the relevant Dockerfile ARG(s) (`KIND_REF=vX.Y.Z` together with
+   `KIND_WHEEL_SHA256`, the wheel's SHA-256 from that release; app refs as they
+   tag). CI rebuilds the image.
 2. Point `BERDL_NOTEBOOK_IMAGE_TAG` (hub configmap, dev first) at the new tag
    and restart the hub; users pick it up on their next server stop/start.
 3. If **koros/semcat** moved: nothing to do per user. At each user's next
