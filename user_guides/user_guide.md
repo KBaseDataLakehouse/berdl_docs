@@ -70,6 +70,11 @@ This directory is exclusive to your account and is where you can store your note
 #### 4.2 Shared Directory
 To access shared resources and example notebooks, click on the `Global Share` folder icon. This directory contains shared content available to all users.
 
+#### 4.3 Uploading Many Files
+Before you upload many files at once through the file browser, open a folder that is not inside a git repository (a folder you cloned, or one under it). Inside a repository, the Git extension checks the repository's status once for every file you upload. Those checks pile up, so while the upload runs the Git tab answers late or not at all and your server stays busy, even with the Git tab closed.
+
+If the files must end up inside a repository, upload them as one `.zip` file and unpack it in a terminal (`unzip files.zip -d <folder>`); files a terminal writes do not start these checks. Large data is usually better kept outside the repository anyway.
+
 ### 5. Using Pre-loaded Functions
 
 BERDL JupyterHub automatically loads helper functions and utilities when you start a notebook. These are imported from the `berdl_notebook_utils` package and are immediately available without any imports needed!
